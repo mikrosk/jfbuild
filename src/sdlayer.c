@@ -30,8 +30,8 @@ static char wintitle[256] = "";
 
 // video
 static SDL_Surface *sdl_surface;	// The video surface.
+static SDL_Surface *sdl_frame;		// The engine's own surface, only if the video surface is in hardware.
 static SDL_Surface *sdl_appicon;
-static unsigned char *frame;
 static float curshadergamma = 1.f, cursysgamma = -1.f;
 static int desktopw, desktoph;
 static char displayname[128];
@@ -578,10 +578,11 @@ void getvalidmodes(void)
 
 static void shutdownvideo(void)
 {
-	if (frame) {
-		free(frame);
-		frame = NULL;
+	if (sdl_frame) {
+		SDL_FreeSurface(sdl_frame);
+		sdl_frame = NULL;
 	}
+	frameplace = 0;
 
 	// The video surface is owned by SDL and freed on the next mode set or at SDL_Quit().
 	sdl_surface = NULL;
@@ -625,7 +626,7 @@ int setvideomode(int xdim, int ydim, int bitspp, int fullsc)
 	if (sdl_appicon) SDL_WM_SetIcon(sdl_appicon, NULL);
 	SDL_WM_SetCaption(wintitle, NULL);
 
-	flags = SDL_SWSURFACE | SDL_HWPALETTE;
+	flags = SDL_HWSURFACE | SDL_TRIPLEBUF | SDL_HWPALETTE;
 	if (fullsc&255) flags |= SDL_FULLSCREEN;
 
 	// SDL emulates an 8-bit surface if the display cannot provide one.
@@ -636,19 +637,25 @@ int setvideomode(int xdim, int ydim, int bitspp, int fullsc)
 	}
 
 	{
-		int i, j, pitch;
+		int i, j;
 
-		// Round up to a multiple of 4.
-		pitch = (((xdim|1) + 4) & ~3);
-
-		frame = (unsigned char *) malloc(pitch * ydim);
-		if (!frame) {
-			buildputs("Unable to allocate framebuffer\n");
-			return -1;
+		if (sdl_surface->flags & SDL_HWSURFACE) {
+			// Video memory must not be read or written per pixel, and its back
+			// buffer holds an older frame after a flip. Draw into RAM instead
+			// and copy the frame to the screen in showframe().
+			sdl_frame = SDL_CreateRGBSurface(SDL_SWSURFACE, xdim, ydim, 8, 0, 0, 0, 0);
+			if (!sdl_frame) {
+				buildprintf("Error creating frame surface: %s\n", SDL_GetError());
+				return -1;
+			}
+			frameplace = (intptr_t) sdl_frame->pixels;
+			bytesperline = sdl_frame->pitch;
+		} else {
+			// A software screen keeps its contents between flips, draw into it
+			// directly.
+			frameplace = (intptr_t) sdl_surface->pixels;
+			bytesperline = sdl_surface->pitch;
 		}
-
-		frameplace = (intptr_t) frame;
-		bytesperline = pitch;
 		imageSize = bytesperline * ydim;
 		numpages = 1;
 
@@ -698,26 +705,9 @@ const char *getdisplayname(int display)
 //
 void showframe(void)
 {
-	unsigned char *pixels, *in;
-	int y;
-
 	if (!sdl_surface) return;
 
-	if (SDL_MUSTLOCK(sdl_surface) && SDL_LockSurface(sdl_surface)) {
-		debugprintf("Could not lock surface: %s\n", SDL_GetError());
-		return;
-	}
-
-	pixels = (unsigned char *)sdl_surface->pixels;
-	in = frame;
-	for (y = yres - 1; y >= 0; y--) {
-		memcpy(pixels, in, xres);
-		pixels += sdl_surface->pitch;
-		in += bytesperline;
-	}
-
-	if (SDL_MUSTLOCK(sdl_surface)) SDL_UnlockSurface(sdl_surface);
-
+	if (sdl_frame) SDL_BlitSurface(sdl_frame, NULL, sdl_surface, NULL);
 	SDL_Flip(sdl_surface);
 }
 
@@ -741,6 +731,8 @@ int setpalette(int start, int num, unsigned char *dapal)
 		colors[i].unused = 0;
 	}
 	SDL_SetPalette(sdl_surface, SDL_LOGPAL | SDL_PHYSPAL, colors, 0, 256);
+	// With identical palettes the blit in showframe() is a plain copy.
+	if (sdl_frame) SDL_SetPalette(sdl_frame, SDL_LOGPAL, colors, 0, 256);
 
 	return 0;
 }
