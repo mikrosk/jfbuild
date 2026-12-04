@@ -1305,6 +1305,15 @@ int setpalette(int start, int num, unsigned char * dapal)
 
 
 //
+// paletteneedsframe() -- whether a palette change shows only with the next frame
+//
+int paletteneedsframe(void)
+{
+	return 1;
+}
+
+
+//
 // setgamma
 //
 static int setgammaramp(WORD gt[3][256])
