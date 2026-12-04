@@ -116,6 +116,7 @@ int findvideomode(int search, int refmode, int dir);
 void showframe(void);
 
 int setpalette(int start, int num, unsigned char *dapal);
+int paletteneedsframe(void);	// nonzero if a palette change shows only with the next showframe()
 int setsysgamma(float shadergamma, float sysgamma);     // sysgamma < 0.f == restore system gamma, return < 0 == system gamma set error
 
 int wm_msgbox(const char *name, const char *fmt, ...) PRINTF_FORMAT(2, 3);
