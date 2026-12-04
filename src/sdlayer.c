@@ -713,6 +713,15 @@ void showframe(void)
 
 
 //
+// paletteneedsframe() -- whether a palette change shows only with the next frame
+//
+int paletteneedsframe(void)
+{
+	return !sdl_surface || !SDL_GetVideoInfo()->vfmt->palette;
+}
+
+
+//
 // setpalette() -- set palette values
 //
 int setpalette(int start, int num, unsigned char *dapal)
@@ -730,7 +739,9 @@ int setpalette(int start, int num, unsigned char *dapal)
 		colors[i].b = curpalettefaded[i].b;
 		colors[i].unused = 0;
 	}
-	SDL_SetPalette(sdl_surface, SDL_LOGPAL | SDL_PHYSPAL, colors, 0, 256);
+	// Without a hardware palette a physical palette change redraws the whole
+	// screen, the next flip converts with the logical palette anyway.
+	SDL_SetPalette(sdl_surface, paletteneedsframe() ? SDL_LOGPAL : SDL_LOGPAL | SDL_PHYSPAL, colors, 0, 256);
 	// With identical palettes the blit in showframe() is a plain copy.
 	if (sdl_frame) SDL_SetPalette(sdl_frame, SDL_LOGPAL, colors, 0, 256);
 
@@ -745,6 +756,9 @@ int setsysgamma(float shadergamma, float sysgamma)
 {
 	int r = 0;
 	if (sdl_surface) {
+		// SDL emulates gamma without a hardware palette with a physical palette
+		// of its own, which logical palette changes don't update.
+		if (paletteneedsframe()) return -1;
 		if (shadergamma == curshadergamma && sysgamma == cursysgamma) return 0;
 		if (sysgamma < 0.f) r = SDL_SetGamma(1.0, 1.0, 1.0);
 		else r = SDL_SetGamma(sysgamma, sysgamma, sysgamma);
