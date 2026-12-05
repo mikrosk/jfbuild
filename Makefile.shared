@@ -136,6 +136,13 @@ endif
 ifneq ($(ARCHITECTURE),M68K)
 	USE_ASM=0
 endif
+# The m68k assembly is written for the 680x0 and doesn't assemble for
+# ColdFire, so ColdFire builds use the C versions.
+ifeq ($(ARCHITECTURE),M68K)
+	ifneq (,$(findstring __mcoldfire__,$(shell $(CC) $(CFLAGS) -dM -E -x c /dev/null)))
+		USE_ASM=0
+	endif
+endif
 
 BUILDCPPFLAGS+= -DRENDERTYPE$(RENDERTYPE)=1
 
