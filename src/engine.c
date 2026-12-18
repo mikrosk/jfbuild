@@ -35,9 +35,52 @@
 
 #include <math.h>
 #include <assert.h>
+#if defined(__MINT__)
+# include <mint/osbind.h>
+# include <mint/ostruct.h>
+#endif
 
 void *kmalloc(bsize_t size) { return(Bmalloc(size)); }
 void kfree(void *buffer) { Bfree(buffer); }
+
+//
+// alloccachemem() -- allocate up to *size bytes for the cache, *size returns what was allocated
+//
+static void *alloccachemem(size_t *size)
+{
+#if defined(__MINT__)
+	// malloc() takes ST RAM when TT RAM has no block of the requested size, but
+	// only ST RAM is suitable for screen and sound buffers.
+	const long needed = min(*size, 4*1048576);
+	long avail = Mxalloc(-1L, MX_TTRAM);
+
+	if (avail < needed) {
+		buildprintf("Not enough TT RAM for the cache: %ld KB free, %ld KB needed\n",
+			max(avail, 0)/1024, needed/1024);
+		return NULL;
+	}
+	if (*size > (size_t)avail) *size = avail;
+	return (void *)Mxalloc(*size, MX_TTRAM);
+#else
+	void *mem;
+
+	while ((mem = kmalloc(*size)) == NULL)
+	{
+		*size -= 65536L;
+		if (*size < 65536) return NULL;
+	}
+	return mem;
+#endif
+}
+
+static void freecachemem(void *mem)
+{
+#if defined(__MINT__)
+	Mfree(mem);
+#else
+	kfree(mem);
+#endif
+}
 
 void loadvoxel(int voxindex) { (void)voxindex; }
 int tiletovox[MAXTILES];
@@ -5583,7 +5626,7 @@ void uninitengine(void)
 	if (artfil != -1) kclose(artfil);
 
 	if (transluc != NULL) { kfree(transluc); transluc = NULL; }
-	if (pic != NULL) { kfree(pic); pic = NULL; }
+	if (pic != NULL) { freecachemem(pic); pic = NULL; }
 	if (lookups != NULL) { kfree(lookups); lookups = NULL; }
 	for(i=0;i<MAXPALOOKUPS;i++)
 		if (palookup[i] != NULL) { kfree(palookup[i]); palookup[i] = NULL; }
@@ -8164,11 +8207,7 @@ int loadpics(char *filename, int askedsize)
 		cachesize = (Bgetsysmemsize()/100)*60;
 	else
 		cachesize = askedsize;
-	while ((pic = kmalloc(cachesize)) == NULL)
-	{
-		cachesize -= 65536L;
-		if (cachesize < 65536) return(-1);
-	}
+	if ((pic = alloccachemem(&cachesize)) == NULL) return(-1);
 	initcache(pic, cachesize);
 
 	for(i=0;i<MAXTILES;i++)
